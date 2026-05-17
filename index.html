@@ -1,0 +1,890 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>오목 거울에서의 빛의 반사 실험</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@300;400;500;700&display=swap');
+        body {
+            font-family: 'Noto Sans KR', sans-serif;
+            background-color: #0f172a; /* Slate-900 */
+            color: #f8fafc;
+            margin: 0;
+            overflow: hidden;
+        }
+        canvas {
+            display: block;
+            width: 100%;
+            height: 100%;
+        }
+        /* 슬라이더 커스텀 스타일링 */
+        input[type=range] {
+            -webkit-appearance: none;
+            width: 100%;
+            background: transparent;
+        }
+        input[type=range]::-webkit-slider-thumb {
+            -webkit-appearance: none;
+            height: 18px;
+            width: 18px;
+            border-radius: 50%;
+            background: #f59e0b; /* Amber-500 */
+            cursor: pointer;
+            margin-top: -6px;
+            box-shadow: 0 0 10px rgba(245, 158, 11, 0.7);
+            transition: transform 0.1s;
+        }
+        input[type=range]::-webkit-slider-thumb:hover {
+            transform: scale(1.2);
+        }
+        input[type=range]::-webkit-slider-runnable-track {
+            width: 100%;
+            height: 6px;
+            cursor: pointer;
+            background: #334155;
+            border-radius: 3px;
+        }
+
+        .flow-path {
+            stroke-dasharray: 10, 25;
+            stroke-dashoffset: 100;
+            transition: stroke 0.3s, stroke-width 0.3s, filter 0.3s;
+        }
+        .highlighted .flow-path {
+            stroke: #fef08a !important; /* 골드 하이라이팅 */
+            stroke-width: 4px !important;
+            animation: flowEffect 1.2s linear infinite;
+            filter: drop-shadow(0px 0px 8px #fbbf24);
+        }
+        @keyframes flowEffect {
+            to {
+                stroke-dashoffset: 0;
+            }
+        }
+        .highlighted .glow-focus {
+            animation: focusPulse 0.8s ease-in-out infinite alternate;
+        }
+        @keyframes focusPulse {
+            from { r: 24; opacity: 0.6; filter: drop-shadow(0px 0px 4px #ef4444); }
+            to { r: 34; opacity: 0.95; filter: drop-shadow(0px 0px 14px #f59e0b); }
+        }
+    </style>
+</head>
+<body class="flex flex-col md:flex-row h-screen">
+
+    <!-- 메인 실험 뷰 영역 -->
+    <div id="experiment-view" class="flex flex-col md:flex-row h-full w-full">
+        <!-- 왼쪽: 캔버스 영역 (화면의 70%) -->
+        <div class="relative flex-grow h-2/3 md:h-full bg-slate-950" id="canvas-container">
+            <!-- 메인 캔버스 -->
+            <canvas id="experimentCanvas"></canvas>
+            
+            <!-- 오버레이 헤더 타이틀 -->
+            <div class="absolute top-4 left-6 text-slate-400 pointer-events-none">
+                <span class="bg-amber-500/10 text-amber-400 text-xs font-bold px-2.5 py-1 rounded-full border border-amber-500/20">중2 과학 | 빛과 파동</span>
+                <h2 class="text-2xl font-bold text-white mt-2 mb-1 drop-shadow-md">오목 거울에서의 빛의 반사 🔬</h2>
+                <p class="text-xs text-slate-400 md:text-sm">나란하게 들어오는 5개의 레이저 빛이 어떻게 나아가는지 관찰하세요.</p>
+            </div>
+
+            <!-- 실시간 요약 화면 알림 창 -->
+            <div class="absolute bottom-4 left-6 right-6 md:right-auto md:w-96 bg-slate-900/80 backdrop-blur-md p-3.5 rounded-xl border border-slate-700/50 pointer-events-none">
+                <div class="flex items-center gap-2">
+                    <span class="flex h-2 w-2 relative">
+                        <span class="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75"></span>
+                        <span class="relative inline-flex rounded-full h-2 w-2 bg-emerald-500"></span>
+                    </span>
+                    <span class="text-xs font-bold text-emerald-400 tracking-wider">실험 가이드</span>
+                </div>
+                <p id="liveStatusText" class="text-xs text-slate-200 mt-1.5 leading-relaxed">
+                    거울을 오목하게 조절한 뒤, 거울에 부딪혀 <span class="text-amber-400 font-bold">반사되어 모이는 붉은색 빛을 마우스나 터치로 클릭</span>해 보세요!
+                </p>
+            </div>
+        </div>
+
+        <!-- 오른쪽: 조작 패널 영역 (화면의 30%) -->
+        <div class="w-full md:w-[400px] bg-slate-900 flex flex-col shadow-[-5px_0_20px_rgba(0,0,0,0.6)] z-10 h-1/3 md:h-full overflow-y-auto border-t md:border-t-0 md:border-l border-slate-800">
+            <div class="p-6 flex-grow flex flex-col gap-6">
+                
+                <div class="border-b border-slate-800 pb-4">
+                    <h3 class="text-lg font-bold text-amber-400 flex items-center gap-2">
+                        <span>⚙️</span> 실험 도구 조작판
+                    </h3>
+                </div>
+
+                <!-- 거울 모양(곡률) 조절 -->
+                <div class="space-y-3 bg-slate-850 p-4 rounded-xl border border-slate-800">
+                    <div class="flex justify-between items-center">
+                        <label class="font-medium text-slate-200 text-sm">거울의 휘어진 정도 (곡률)</label>
+                        <span id="curvatureValue" class="text-amber-400 font-bold text-xs bg-slate-850 px-2 py-1 rounded border border-slate-700">평면 거울</span>
+                    </div>
+                    <input type="range" id="curvatureSlider" min="0" max="100" value="0" class="w-full">
+                    <div class="flex justify-between text-[11px] text-slate-500 font-semibold px-1">
+                        <span>평면 거울 (휘어짐 없음)</span>
+                        <span>오목 거울 (많이 휘어짐)</span>
+                    </div>
+                </div>
+
+                <!-- 핵심 설명 카드 -->
+                <div class="bg-gradient-to-br from-amber-500/10 to-amber-600/5 p-5 rounded-xl border border-amber-500/20 shadow-inner">
+                    <h4 class="font-bold text-amber-300 text-sm mb-2.5 flex items-center gap-1.5">
+                        <span>💡</span> 오목 거울의 핵심 성질
+                    </h4>
+                    <div class="space-y-2 text-xs md:text-sm text-slate-300 leading-relaxed">
+                        <p class="font-medium text-white bg-slate-950/40 p-2.5 rounded border-l-4 border-amber-400">
+                            "나란하게 들어온 레이저 빛은 오목 거울에 부딪힌 후 <span class="text-amber-300 font-bold underline decoration-amber-400 decoration-2">안쪽의 한 점(초점, F)으로 모집니다.</span>"
+                        </p>
+                        <ul class="list-disc list-inside space-y-1.5 pt-2 text-slate-400 text-xs">
+                            <li>거울이 더 많이 휘어질수록 빛이 모이는 점(초점)이 거울에 <strong class="text-slate-300">더 가까워집니다 (초점 거리 단축)</strong>.</li>
+                            <li>초점을 지나 통과한 반사광들은 다시 사방으로 퍼지며 나아갑니다.</li>
+                            <li>빛을 한곳으로 모으는 성질 덕분에 <strong class="text-emerald-400">강한 열을 얻거나 시야를 한곳에 집중</strong>시킬 수 있습니다.</li>
+                        </ul>
+                    </div>
+                </div>
+
+                <!-- 실생활 활용 사례 전환 카드 -->
+                <div onclick="showApplicationsPage()" class="bg-slate-850 p-4 rounded-xl border border-amber-500/20 hover:border-amber-400/50 cursor-pointer hover:bg-slate-800 transition-all duration-300 transform hover:-translate-y-1 active:translate-y-0 group mt-auto">
+                    <div class="flex justify-between items-center mb-2">
+                        <h4 class="text-xs font-bold text-amber-400 uppercase tracking-wider flex items-center gap-1.5">
+                            <span>🔦</span> 실생활 속 오목 거울
+                        </h4>
+                        <span class="text-[10px] text-amber-400 bg-amber-500/10 px-2 py-0.5 rounded-full border border-amber-500/20 group-hover:bg-amber-400 group-hover:text-slate-950 transition-colors">
+                            자세히 알아보기 ➔
+                        </span>
+                    </div>
+                    <p class="text-[11px] text-slate-400 leading-relaxed group-hover:text-slate-300 transition-colors">
+                        태양열 조리기, 치과용 및 화장용 거울 등 일상 속에서 오목 거울이 활약하는 <strong>상세 사례와 작동 원리</strong>를 직접 조작하며 알아보세요! (클릭 시 이동)
+                    </p>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- 실생활 상세 활용 예시 페이지 (전환 뷰) -->
+    <div id="applications-page" class="hidden fixed inset-0 bg-slate-950 z-50 overflow-y-auto p-6 md:p-12 flex flex-col justify-between">
+        <div class="max-w-6xl mx-auto w-full">
+            
+            <!-- 상단 헤더 & 뒤로가기 -->
+            <div class="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 border-b border-slate-800 pb-6 mb-8">
+                <div>
+                    <span class="bg-amber-500/10 text-amber-400 text-xs font-bold px-3 py-1 rounded-full border border-amber-500/20">과학 원리 탐구</span>
+                    <h1 class="text-3xl font-extrabold text-white mt-2 flex items-center gap-2">
+                        <span>🔦</span> 실생활 속 오목 거울의 활용
+                    </h1>
+                </div>
+                <button onclick="showExperimentPage()" class="flex items-center gap-2 bg-slate-800 hover:bg-amber-500 hover:text-slate-950 text-slate-200 px-4 py-2.5 rounded-lg border border-slate-700 hover:border-amber-400 font-bold transition-all text-sm shadow-lg">
+                    <span>⬅️</span> 실험으로 돌아가기
+                </button>
+            </div>
+
+            <!-- 오목 거울의 두 가지 작동 핵심 기하학 분류 설명 -->
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-6 mb-10">
+                <div class="bg-amber-500/5 border border-amber-500/20 p-5 rounded-2xl flex gap-4 items-start">
+                    <div class="bg-amber-500/20 p-3 rounded-xl text-amber-300 text-2xl">🎯</div>
+                    <div>
+                        <h3 class="text-lg font-bold text-amber-300 mb-1">성질 1. 빛을 한곳으로 모으기</h3>
+                        <p class="text-sm text-slate-300 leading-relaxed">
+                            나란하게 들어온 빛이 반사된 뒤 거울 앞의 한 점(초점)에 모입니다. 태양열 조리기가 이 성질을 직관적으로 보여주는 대표적인 활용 사례입니다.
+                        </p>
+                    </div>
+                </div>
+                <div class="bg-emerald-500/5 border border-emerald-500/20 p-5 rounded-2xl flex gap-4 items-start">
+                    <div class="bg-emerald-500/20 p-3 rounded-xl text-emerald-300 text-2xl">🔍</div>
+                    <div>
+                        <h3 class="text-lg font-bold text-emerald-300 mb-1">성질 2. 크고 바로 선 상 만들기 (가까이 갈 때)</h3>
+                        <p class="text-sm text-slate-300 leading-relaxed">
+                            거울과 물체의 거리가 거울의 초점보다 아주 가까울 때, 거울 면 속에 똑바로 서 있고 크기가 크게 확대된 상(허상)을 만듭니다. 치과용 및 화장용 거울의 핵심 작동 원리입니다.
+                        </p>
+                    </div>
+                </div>
+            </div>
+
+            <!-- 활용 사례 2가지 인터랙티브 카드 그리드 -->
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-8 max-w-5xl mx-auto">
+                
+                <!-- 1. 태양열 조리기 (기존 강조 기능 유지) -->
+                <div onclick="toggleSolarHighlight()" id="solar-card" class="relative bg-slate-900 border border-slate-800 p-6 rounded-2xl hover:border-amber-500/50 hover:bg-slate-850 transition-all duration-300 flex flex-col justify-between shadow-xl cursor-pointer select-none group overflow-hidden">
+                    <div class="absolute top-3 right-3 bg-amber-500/10 text-amber-400 text-[10px] font-bold px-2 py-0.5 rounded-full border border-amber-500/20 group-hover:bg-amber-400 group-hover:text-slate-950 transition-colors animate-pulse">
+                        🖱️ 클릭하여 빛의 경로 강조
+                    </div>
+                    <div>
+                        <div class="w-full bg-slate-950 rounded-xl mb-5 flex items-center justify-center overflow-hidden border border-slate-800">
+                            <!-- 조리기 시각화 고정밀 SVG -->
+                            <svg class="w-full h-48" viewBox="0 0 240 160">
+                                <defs>
+                                    <linearGradient id="sunRay" x1="0%" y1="0%" x2="0%" y2="100%">
+                                        <stop offset="0%" stop-color="#fbbf24" stop-opacity="0.8"/>
+                                        <stop offset="100%" stop-color="#f59e0b" stop-opacity="0.2"/>
+                                    </linearGradient>
+                                    <radialGradient id="heatGlow" cx="50%" cy="50%" r="50%">
+                                        <stop offset="0%" stop-color="#f59e0b" stop-opacity="1"/>
+                                        <stop offset="50%" stop-color="#ef4444" stop-opacity="0.5"/>
+                                        <stop offset="100%" stop-color="#ef4444" stop-opacity="0"/>
+                                    </radialGradient>
+                                </defs>
+                                <rect width="240" height="160" fill="#020617" rx="12"/>
+                                
+                                <path d="M 30 130 Q 120 180 210 130" fill="none" stroke="#475569" stroke-width="8" stroke-linecap="round"/>
+                                <path d="M 30 130 Q 120 180 210 130" fill="none" stroke="#f59e0b" stroke-width="4" stroke-linecap="round" filter="drop-shadow(0px 0px 4px rgba(245,158,11,0.5))"/>
+                                
+                                <path d="M 50 20 L 50 146 L 120 90" fill="none" stroke="rgba(245, 158, 11, 0.25)" stroke-width="2" class="flow-path"/>
+                                <path d="M 85 20 L 85 153 L 120 90" fill="none" stroke="rgba(245, 158, 11, 0.25)" stroke-width="2" class="flow-path"/>
+                                <path d="M 155 20 L 155 153 L 120 90" fill="none" stroke="rgba(245, 158, 11, 0.25)" stroke-width="2" class="flow-path"/>
+                                <path d="M 190 20 L 190 146 L 120 90" fill="none" stroke="rgba(245, 158, 11, 0.25)" stroke-width="2" class="flow-path"/>
+
+                                <line x1="120" y1="156" x2="120" y2="105" stroke="#64748b" stroke-width="3"/>
+                                <line x1="90" y1="154" x2="120" y2="105" stroke="#475569" stroke-width="2"/>
+                                <line x1="150" y1="154" x2="120" y2="105" stroke="#475569" stroke-width="2"/>
+
+                                <circle cx="120" cy="90" r="24" fill="url(#heatGlow)" class="glow-focus"/>
+                                
+                                <rect x="105" y="78" width="30" height="22" rx="3" fill="#1e293b" stroke="#f59e0b" stroke-width="1.5"/>
+                                <path d="M 101 84 L 105 84" stroke="#f59e0b" stroke-width="1.5" stroke-linecap="round"/>
+                                <path d="M 135 84 L 139 84" stroke="#f59e0b" stroke-width="1.5" stroke-linecap="round"/>
+                                <rect x="116" y="74" width="8" height="4" rx="1" fill="#f59e0b"/>
+                                
+                                <path d="M 112 68 Q 110 60 114 54" fill="none" stroke="#e2e8f0" stroke-width="1.5" stroke-linecap="round" opacity="0.7">
+                                    <animate attributeName="stroke-dashoffset" values="10;0" dur="2s" repeatCount="indefinite"/>
+                                </path>
+                                <path d="M 120 66 Q 123 58 119 50" fill="none" stroke="#e2e8f0" stroke-width="1.5" stroke-linecap="round" opacity="0.7">
+                                    <animate attributeName="stroke-dashoffset" values="10;0" dur="1.8s" repeatCount="indefinite"/>
+                                </path>
+                                <path d="M 128 68 Q 126 62 129 56" fill="none" stroke="#e2e8f0" stroke-width="1.5" stroke-linecap="round" opacity="0.7">
+                                    <animate attributeName="stroke-dashoffset" values="10;0" dur="2.2s" repeatCount="indefinite"/>
+                                </path>
+                            </svg>
+                        </div>
+                        <h4 class="text-xl font-bold text-white mb-3">1. 태양열 조리기</h4>
+                        <p class="text-sm text-slate-400 leading-relaxed">
+                            사방에서 들어오는 나란한 태양광을 오목 거울의 표면에 반사시켜 거울의 중심축인 <strong class="text-amber-400">초점(focal point) 한 곳에 집중적으로 조준</strong>합니다. 별도의 가스나 전기 없이도 고온의 친환경 열에너지를 생산하여 냄비를 팔팔 끓일 수 있는 기구입니다.
+                        </p>
+                    </div>
+                    <span class="text-xs text-amber-400 font-bold bg-amber-500/10 px-3 py-1.5 rounded-md border border-amber-500/20 mt-6 inline-block text-center w-full">빛 모으기 원리 (초점에 강력한 열 발생)</span>
+                </div>
+
+                <!-- 2. 치과용 & 화장용 거울 (인터랙티브 거리 조절로 개편) -->
+                <div id="dental-card" class="relative bg-slate-900 border border-slate-800 p-6 rounded-2xl flex flex-col justify-between shadow-xl select-none overflow-hidden">
+                    <div class="absolute top-3 right-3 bg-emerald-500/10 text-emerald-400 text-[10px] font-bold px-2 py-0.5 rounded-full border border-emerald-500/20 animate-pulse">
+                        🖱️ 아래 슬라이더로 거리를 조절해 보세요
+                    </div>
+                    <div>
+                        <div class="w-full bg-slate-950 rounded-xl mb-5 p-4 flex flex-col items-center justify-center overflow-hidden border border-slate-800">
+                            <!-- 인터랙티브 거울 시뮬레이션 SVG -->
+                            <svg id="dentalSvg" class="w-full h-48" viewBox="0 0 240 160">
+                                <defs>
+                                    <linearGradient id="metalGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+                                        <stop offset="0%" stop-color="#94a3b8"/>
+                                        <stop offset="50%" stop-color="#cbd5e1"/>
+                                        <stop offset="100%" stop-color="#475569"/>
+                                    </linearGradient>
+                                    <radialGradient id="mirrorReflect" cx="50%" cy="50%" r="50%">
+                                        <stop offset="0%" stop-color="#bae6fd" stop-opacity="0.95"/>
+                                        <stop offset="80%" stop-color="#38bdf8" stop-opacity="0.7"/>
+                                        <stop offset="100%" stop-color="#0284c7" stop-opacity="0.95"/>
+                                    </radialGradient>
+                                </defs>
+                                <rect width="240" height="160" fill="#020617" rx="12"/>
+                                
+                                <!-- 좌측 고정: 실제 작은 크기의 물체 (어금니 치아) -->
+                                <g transform="translate(30, 95) scale(0.65)">
+                                    <path d="M10,20 C10,5 25,5 30,12 C35,5 50,5 50,20 C50,35 45,55 40,65 C37,70 34,60 30,55 C26,60 23,70 20,65 C15,55 10,35 10,20 Z" fill="#f1f5f9" stroke="#94a3b8" stroke-width="2"/>
+                                    <circle cx="30" cy="22" r="4.5" fill="#ef4444" opacity="0.9"/>
+                                    <path d="M 16 16 A 12 12 0 0 1 24 10" fill="none" stroke="#ffffff" stroke-width="2" stroke-linecap="round"/>
+                                    <text x="30" y="-8" fill="#94a3b8" font-size="12" font-weight="bold" text-anchor="middle">실제 치아</text>
+                                </g>
+
+                                <!-- 움직이는 오목거울 그룹 (JS로 X위치 번역 이동) -->
+                                <g id="movingMirrorGroup" transform="translate(180, 0)">
+                                    <!-- 금속 손잡이 대 -->
+                                    <path d="M 80 -80 L 15 -15" stroke="url(#metalGrad)" stroke-width="6" stroke-linecap="round"/>
+                                    
+                                    <!-- 오목 거울 원형 외벽 테두리 -->
+                                    <circle cx="0" cy="100" r="38" fill="url(#metalGrad)" stroke="#475569" stroke-width="1.5" filter="drop-shadow(0px 4px 6px rgba(0,0,0,0.4))"/>
+                                    
+                                    <!-- 빛을 반사하는 오목 반사경 면 -->
+                                    <circle cx="0" cy="100" r="32" fill="url(#mirrorReflect)"/>
+                                    
+                                    <!-- [상태 1] 뒤집히고 작은 상 (멀리 있을 때) -->
+                                    <g id="invertedTooth" transform="translate(0, 100) scale(0.65, -0.65) translate(-30, -32)" opacity="1">
+                                        <path d="M10,20 C10,5 25,5 30,12 C35,5 50,5 50,20 C50,35 45,55 40,65 C37,70 34,60 30,55 C26,60 23,70 20,65 C15,55 10,35 10,20 Z" fill="#ffffff" stroke="#94a3b8" stroke-width="2"/>
+                                        <circle cx="30" cy="22" r="4.5" fill="#ef4444" opacity="0.9"/>
+                                        <path d="M 16 16 A 12 12 0 0 1 24 10" fill="none" stroke="#e2e8f0" stroke-width="1.5" stroke-linecap="round"/>
+                                    </g>
+
+                                    <!-- [상태 2] 초점 경계의 흐릿하고 큰 상 -->
+                                    <g id="blurryTooth" transform="translate(0, 100) scale(1.1) translate(-30, -30)" opacity="0" filter="url(#blurFilter)">
+                                        <path d="M10,20 C10,5 25,5 30,12 C35,5 50,5 50,20 C50,35 45,55 40,65 C37,70 34,60 30,55 C26,60 23,70 20,65 C15,55 10,35 10,20 Z" fill="#ffffff" stroke="#38bdf8" stroke-width="2" opacity="0.6"/>
+                                        <circle cx="30" cy="22" r="8" fill="#ef4444" opacity="0.4"/>
+                                    </g>
+
+                                    <!-- [상태 3] 크고 바로 선 허상 (가까이 있을 때 - 최종 목적) -->
+                                    <g id="uprightTooth" transform="translate(0, 100) scale(1.4) translate(-30, -32)" opacity="0">
+                                        <path d="M10,20 C10,5 25,5 30,12 C35,5 50,5 50,20 C50,35 45,55 40,65 C37,70 34,60 30,55 C26,60 23,70 20,65 C15,55 10,35 10,20 Z" fill="#ffffff" stroke="#38bdf8" stroke-width="2.5" filter="drop-shadow(0px 0px 8px rgba(56,189,248,0.7))"/>
+                                        <circle cx="30" cy="22" r="6" fill="#ef4444"/>
+                                        <circle cx="30" cy="22" r="10" fill="none" stroke="#ef4444" stroke-width="1.5" stroke-dasharray="2 2" class="animate-ping"/>
+                                        <path d="M 16 16 A 12 12 0 0 1 24 10" fill="none" stroke="#ffffff" stroke-width="2.5" stroke-linecap="round"/>
+                                    </g>
+                                    
+                                    <!-- 거울 내부 상태 텍스트 쉴드 배지 -->
+                                    <rect x="-35" y="44" width="70" height="15" rx="4" fill="#0f172a" stroke="#475569" stroke-width="1" opacity="0.85"/>
+                                    <text id="mirrorBadgeText" x="0" y="55" fill="#94a3b8" font-size="8" font-weight="bold" text-anchor="middle">뒤집힌 작은 상</text>
+                                </g>
+
+                                <!-- 흐림 필터 정의 -->
+                                <filter id="blurFilter">
+                                    <feGaussianBlur stdDeviation="2" />
+                                </filter>
+                            </svg>
+
+                            <!-- 거울 거리 조절 전용 내장 슬라이더 -->
+                            <div class="w-full px-2 mt-2" onclick="event.stopPropagation();">
+                                <div class="flex justify-between items-center mb-1">
+                                    <span class="text-[11px] font-bold text-slate-400">거울과 치아의 거리</span>
+                                    <span id="dentalDistanceText" class="text-[10px] text-slate-300 bg-slate-800 px-1.5 py-0.5 rounded border border-slate-700">멀리 있음 (초점 밖)</span>
+                                </div>
+                                <input type="range" id="dentalDistanceSlider" min="0" max="100" value="0" class="w-full h-1 bg-slate-800 rounded-lg appearance-none cursor-pointer accent-emerald-400">
+                                <div class="flex justify-between text-[9px] text-slate-500 mt-0.5">
+                                    <span>멀리 (뒤집힌 상)</span>
+                                    <span>가까이 (크고 바로 선 상)</span>
+                                </div>
+                            </div>
+                        </div>
+                        <h4 class="text-xl font-bold text-white mb-3">2. 치과용 & 화장용 거울</h4>
+                        <p class="text-sm text-slate-400 leading-relaxed">
+                            오목 거울을 물체에 아주 가까이 가져가 <strong class="text-emerald-400">초점보다 안쪽 영역에 위치하게 만들면</strong>, 거울 면 속에 뒤집히지 않고 <strong class="text-emerald-400">똑바로 서 있으면서 크기가 크게 확대된 상(허상)</strong>이 보이게 됩니다. 슬라이더를 당겨 거울을 치아에 가까이 밀착시켜 보며 확대 상이 나타나는 구간을 찾아보세요!
+                        </p>
+                    </div>
+                    <span class="text-xs text-emerald-400 font-bold bg-emerald-500/10 px-3 py-1.5 rounded-md border border-emerald-500/20 mt-6 inline-block text-center w-full">크고 똑바른 상 원리 (초점 안쪽 밀착 관찰)</span>
+                </div>
+
+            </div>
+        </div>
+
+        <!-- 하단 정보 영역 -->
+        <div class="max-w-6xl mx-auto w-full text-center border-t border-slate-800 pt-6 mt-12 text-xs text-slate-500">
+            중학교 2학년 과학 가상실험 자료 - 오목 거울의 활용 단원 학습
+        </div>
+    </div>
+
+    <script>
+        // DOM 요소 선언
+        const canvas = document.getElementById('experimentCanvas');
+        const ctx = canvas.getContext('2d');
+        const container = document.getElementById('canvas-container');
+        
+        const curvatureSlider = document.getElementById('curvatureSlider');
+        const curvatureValueText = document.getElementById('curvatureValue');
+        const liveStatusText = document.getElementById('liveStatusText');
+
+        // 페이지 뷰 제어 요소 선언
+        const experimentView = document.getElementById('experiment-view');
+        const applicationsPage = document.getElementById('applications-page');
+
+        function toggleSolarHighlight() {
+            const card = document.getElementById('solar-card');
+            card.classList.toggle('highlighted');
+        }
+
+        // 상태 변수 (레이저 빛의 개수는 5개 고정)
+        const RAY_COUNT = 5; 
+        let mirrorCurvature = 0; // 0 (평면) ~ 100 (최대 오목)
+        
+        // 반사광 클릭 연산을 위한 광선 기하 정보 데이터 구조
+        let reflectedRaysData = [];
+        let clickedRayIndex = -1;
+        let clickedPos = null;
+        let clickAnimationTime = 0; // 클릭 효과 애니메이션 프레임 카운트
+
+        // 실생활 상세 페이지로 전환하는 함수
+        function showApplicationsPage() {
+            experimentView.classList.add('hidden');
+            applicationsPage.classList.remove('hidden');
+            // 상세 페이지가 활성화된 시점에 치과 슬라이더 초기 설정 동기화
+            setTimeout(() => {
+                updateDentalMirror(0);
+            }, 50);
+        }
+
+        // 다시 실험실 화면으로 돌아가는 함수
+        function showExperimentPage() {
+            applicationsPage.classList.add('hidden');
+            experimentView.classList.remove('hidden');
+            // 가려져 있던 캔버스가 다시 보이므로 사이즈 재정의를 해 주어야 함
+            setTimeout(resizeCanvas, 50);
+        }
+
+        // 캔버스 크기 반응형 세팅 (고해상도 대응)
+        function resizeCanvas() {
+            const width = container.clientWidth;
+            const height = container.clientHeight;
+            const dpr = window.devicePixelRatio || 1;
+            
+            canvas.width = width * dpr;
+            canvas.height = height * dpr;
+            
+            canvas.style.width = `${width}px`;
+            canvas.style.height = `${height}px`;
+            
+            ctx.scale(dpr, dpr);
+            draw(); 
+        }
+
+        window.addEventListener('resize', resizeCanvas);
+
+        // 이벤트 리스너 정의
+        curvatureSlider.addEventListener('input', (e) => {
+            mirrorCurvature = parseInt(e.target.value);
+            
+            // 곡률이 바뀔 때 기존 클릭 상태 초기화하여 자연스럽게 연결
+            clickedRayIndex = -1;
+            clickedPos = null;
+
+            if (mirrorCurvature === 0) {
+                curvatureValueText.textContent = '평면 거울';
+                liveStatusText.innerHTML = `현재 <strong>평면 거울</strong>입니다. 나란하게 입사한 5개의 빛이 그대로 평행하게 반사되어 되돌아갑니다.`;
+            } else {
+                curvatureValueText.textContent = `오목 거울 (곡률 ${mirrorCurvature})`;
+                liveStatusText.innerHTML = `현재 <strong>오목 거울</strong>입니다. 붉은색 반사 광선을 직접 마우스나 손가락으로 클릭해 어떤 현상이 생기는지 보세요!`;
+            }
+            draw();
+        });
+
+        // 치과용 거울 거리 조절 인터랙티브 업데이트 함수
+        function updateDentalMirror(val) {
+            const dentalGroup = document.getElementById('movingMirrorGroup');
+            const invertedTooth = document.getElementById('invertedTooth');
+            const blurryTooth = document.getElementById('blurryTooth');
+            const uprightTooth = document.getElementById('uprightTooth');
+            const dentalDistanceText = document.getElementById('dentalDistanceText');
+            const mirrorBadgeText = document.getElementById('mirrorBadgeText');
+
+            if (!dentalGroup) return;
+
+            // X 좌표 변환: 멀리 있을 때(X=170) ~ 가까이 밀착할 때(X=92)
+            const minX = 92;
+            const maxX = 170;
+            const currentX = maxX - (val / 100) * (maxX - minX);
+            
+            dentalGroup.setAttribute('transform', `translate(${currentX}, 0)`);
+            
+            // 세 가지 상태 시각적 분기 (초점 거리 근방의 한계 계산 적용)
+            if (val < 45) {
+                // 상태 1: 거울이 초점 한참 밖에 있어 뒤집히고 축소된 실상을 맺음
+                invertedTooth.setAttribute('opacity', '1');
+                blurryTooth.setAttribute('opacity', '0');
+                uprightTooth.setAttribute('opacity', '0');
+                
+                dentalDistanceText.textContent = "멀리 있음 (초점 밖)";
+                dentalDistanceText.className = "text-[10px] text-slate-300 bg-slate-800 px-1.5 py-0.5 rounded border border-slate-700";
+                
+                mirrorBadgeText.textContent = "뒤집히고 작은 상";
+                mirrorBadgeText.setAttribute('fill', '#94a3b8');
+            } else if (val >= 45 && val <= 75) {
+                // 상태 2: 거울이 초점 근방에 도달하여 수렴 경계에서 상이 급격히 확대되고 흐려짐
+                invertedTooth.setAttribute('opacity', '0');
+                blurryTooth.setAttribute('opacity', '1');
+                uprightTooth.setAttribute('opacity', '0');
+                
+                dentalDistanceText.textContent = "초점 부근 (경계면)";
+                dentalDistanceText.className = "text-[10px] text-amber-400 bg-amber-500/10 px-1.5 py-0.5 rounded border border-amber-500/20";
+                
+                mirrorBadgeText.textContent = "흐릿하고 거대한 상";
+                mirrorBadgeText.setAttribute('fill', '#fbbf24');
+            } else {
+                // 상태 3: 거울이 초점 거리 안쪽으로 진입하여 정립 확대 허상을 맺음 (치과 거울의 실제 작동 조건)
+                invertedTooth.setAttribute('opacity', '0');
+                blurryTooth.setAttribute('opacity', '0');
+                uprightTooth.setAttribute('opacity', '1');
+                
+                dentalDistanceText.textContent = "매우 가까움 (초점 안쪽)";
+                dentalDistanceText.className = "text-[10px] text-emerald-400 bg-emerald-500/10 px-1.5 py-0.5 rounded border border-emerald-500/20";
+                
+                mirrorBadgeText.textContent = "크고 똑바로 선 허상";
+                mirrorBadgeText.setAttribute('fill', '#34d399');
+            }
+        }
+
+        // 실생활 상세 페이지의 치과용 거울 슬라이더에 이벤트 즉시 리스너 장착
+        const dentalSlider = document.getElementById('dentalDistanceSlider');
+        if (dentalSlider) {
+            dentalSlider.addEventListener('input', (e) => {
+                updateDentalMirror(parseInt(e.target.value));
+            });
+        }
+
+        // 클릭 거리 측정 함수 (점과 선분 사이의 최단거리 공식)
+        function getDistanceToSegment(px, py, x1, y1, x2, y2) {
+            const dx = x2 - x1;
+            const dy = y2 - y1;
+            const lenSq = dx * dx + dy * dy;
+            if (lenSq === 0) return Math.hypot(px - x1, py - y1);
+            
+            let t = ((px - x1) * dx + (py - y1) * dy) / lenSq;
+            t = Math.max(0, Math.min(1, t)); // 선분 내부로 한정
+            
+            const closestX = x1 + t * dx;
+            const closestY = y1 + t * dy;
+            return Math.hypot(px - closestX, py - closestY);
+        }
+
+        // 캔버스 클릭 이벤트 핸들러
+        canvas.addEventListener('click', (e) => {
+            const rect = canvas.getBoundingClientRect();
+            const clickX = e.clientX - rect.left;
+            const clickY = e.clientY - rect.top;
+
+            let foundRayIndex = -1;
+            let minDistance = 18; // 클릭으로 인식할 최대 범위 (임계값 18px)
+
+            // 렌더링된 5개의 반사광 중 가장 가까운 레이저를 판정
+            reflectedRaysData.forEach((ray, index) => {
+                const dist = getDistanceToSegment(clickX, clickY, ray.x1, ray.y1, ray.x2, ray.y2);
+                if (dist < minDistance) {
+                    minDistance = dist;
+                    foundRayIndex = index;
+                }
+            });
+
+            if (foundRayIndex !== -1) {
+                clickedRayIndex = foundRayIndex;
+                clickedPos = { x: clickX, y: clickY };
+                clickAnimationTime = 0;
+                liveStatusText.innerHTML = `축하합니다! 반사광을 선택했습니다. 오목 거울에 부딪힌 뒤 <strong class="text-amber-400">안쪽(초점)으로 모여드는 반사 방향</strong>을 관찰해 보세요.`;
+                
+                // 빛나는 클릭 이펙트 루프 실행
+                animateClickEffect();
+            } else {
+                clickedRayIndex = -1;
+                clickedPos = null;
+                draw();
+            }
+        });
+
+        // 클릭 파동 효과 애니메이션 루프
+        function animateClickEffect() {
+            if (clickedRayIndex === -1) return;
+            clickAnimationTime += 1;
+            draw();
+            if (clickAnimationTime < 15) {
+                requestAnimationFrame(animateClickEffect);
+            }
+        }
+
+        // 메인 렌더링 함수
+        function draw() {
+            const width = container.clientWidth;
+            const height = container.clientHeight;
+            
+            ctx.clearRect(0, 0, width, height);
+
+            const mirrorX = width * 0.7; 
+            const mirrorY = height / 2; 
+            const spreadY = Math.min(height * 0.25, 180); 
+
+            // 거울의 곡률 및 반지름 정의 (오목 거울)
+            const k = mirrorCurvature / 100;
+            const minRadius = 180; 
+            const maxRadius = 10000; 
+            
+            let radius = k === 0 ? maxRadius : minRadius / k;
+            if (radius > maxRadius) radius = maxRadius;
+
+            const centerX = mirrorX - radius;
+            const centerY = mirrorY;
+            const focusX = mirrorX - radius / 2; 
+            const focusY = mirrorY;
+
+            // 1. 기준 광선 가이드라인(광학 축) 및 격자선 그리기
+            drawGridAndOpticalAxis(width, height, mirrorX, mirrorY);
+
+            // 2. 5개의 고정된 광선 계산 및 그리기 (클릭 탐지용 배열 초기화 포함)
+            drawRays(width, height, mirrorX, mirrorY, centerX, centerY, focusX, focusY, radius, k, spreadY);
+
+            // 3. 거울 표면 렌더링
+            drawMirrorSurface(mirrorX, mirrorY, radius, k, spreadY);
+
+            // 4. 클릭 효과 및 인터랙션 팝업 그리기
+            drawClickExplanation();
+        }
+
+        // 배경 보조 격자선 및 주축 그리기
+        function drawGridAndOpticalAxis(width, height, mx, my) {
+            ctx.save();
+            ctx.strokeStyle = 'rgba(51, 65, 85, 0.2)';
+            ctx.lineWidth = 1;
+            
+            const step = 40;
+            for (let x = 0; x < width; x += step) {
+                ctx.beginPath();
+                ctx.moveTo(x, 0);
+                ctx.lineTo(x, height);
+                ctx.stroke();
+            }
+            for (let y = 0; y < height; y += step) {
+                ctx.beginPath();
+                ctx.moveTo(0, y);
+                ctx.lineTo(width, y);
+                ctx.stroke();
+            }
+
+            ctx.beginPath();
+            ctx.moveTo(0, my);
+            ctx.lineTo(mx + 100, my);
+            ctx.strokeStyle = 'rgba(71, 85, 105, 0.5)';
+            ctx.lineWidth = 1.5;
+            ctx.setLineDash([8, 4]);
+            ctx.stroke();
+
+            ctx.fillStyle = 'rgba(148, 163, 184, 0.6)';
+            ctx.font = '11px sans-serif';
+            ctx.fillText('주축', 20, my - 6);
+            ctx.restore();
+        }
+
+        // 거울 곡면 그리기 (오목 거울 형상)
+        function drawMirrorSurface(mx, my, radius, k, spreadY) {
+            ctx.save();
+            ctx.lineWidth = 8;
+            ctx.lineCap = 'round';
+            
+            const grad = ctx.createLinearGradient(mx, my - spreadY - 20, mx, my + spreadY + 20);
+            grad.addColorStop(0, '#f59e0b'); // amber-500
+            grad.addColorStop(0.5, '#fef08a'); // yellow-200
+            grad.addColorStop(1, '#f59e0b');
+            ctx.strokeStyle = grad;
+
+            ctx.shadowColor = '#f59e0b';
+            ctx.shadowBlur = 12;
+
+            ctx.beginPath();
+            if (k === 0) {
+                ctx.moveTo(mx, my - spreadY - 15);
+                ctx.lineTo(mx, my + spreadY + 15);
+            } else {
+                const angle = Math.asin((spreadY + 15) / radius);
+                ctx.arc(mx - radius, my, radius, -angle, angle);
+            }
+            ctx.stroke();
+
+            ctx.shadowBlur = 0;
+            ctx.lineWidth = 2;
+            ctx.strokeStyle = 'rgba(100, 116, 139, 0.4)';
+            
+            ctx.beginPath();
+            if (k === 0) {
+                ctx.moveTo(mx + 4, my - spreadY - 15);
+                ctx.lineTo(mx + 4, my + spreadY + 15);
+            } else {
+                const angle = Math.asin((spreadY + 15) / radius);
+                ctx.arc(mx - radius + 4, my, radius, -angle, angle);
+            }
+            ctx.stroke();
+            
+            ctx.restore();
+        }
+
+        // 5개의 평행 레이저 광선 연산 및 작도
+        function drawRays(width, height, mx, my, cx, cy, fx, fy, radius, k, spreadY) {
+            const startX = 60; 
+            reflectedRaysData = []; 
+
+            ctx.fillStyle = '#1e293b';
+            ctx.strokeStyle = '#475569';
+            ctx.lineWidth = 2;
+            ctx.beginPath();
+            ctx.roundRect(15, my - spreadY - 25, 40, spreadY * 2 + 50, 8);
+            ctx.fill();
+            ctx.stroke();
+
+            ctx.fillStyle = '#0f172a';
+            ctx.fillRect(50, my - spreadY - 15, 5, spreadY * 2 + 30);
+
+            for (let i = 0; i < RAY_COUNT; i++) {
+                const ratio = i / (RAY_COUNT - 1);
+                const rayY = my + (ratio * 2 - 1) * spreadY;
+
+                let intersectX;
+                if (k === 0) {
+                    intersectX = mx;
+                } else {
+                    const dy = rayY - cy;
+                    if (Math.abs(dy) > radius) continue;
+                    const dx = Math.sqrt(radius * radius - dy * dy);
+                    intersectX = cx + dx; 
+                }
+
+                ctx.save();
+                ctx.beginPath();
+                ctx.moveTo(startX, rayY);
+                ctx.lineTo(intersectX, rayY);
+                ctx.strokeStyle = 'rgba(239, 68, 68, 0.85)'; 
+                ctx.lineWidth = 3.5;
+                ctx.shadowColor = '#ef4444';
+                ctx.shadowBlur = 10;
+                ctx.stroke();
+
+                drawArrow(startX + (intersectX - startX) * 0.4, rayY, Math.PI);
+                ctx.restore();
+
+                let normX, normY;
+                if (k === 0) {
+                    normX = -1;
+                    normY = 0;
+                } else {
+                    normX = (cx - intersectX) / radius;
+                    normY = (cy - rayY) / radius;
+                }
+
+                const dot = normX; 
+                const refX = 1 - 2 * dot * normX;
+                const refY = 0 - 2 * dot * normY;
+
+                const lineLen = width * 1.5;
+                const rEndX = intersectX + refX * lineLen;
+                const rEndY = rayY + refY * lineLen;
+
+                reflectedRaysData.push({
+                    x1: intersectX,
+                    y1: rayY,
+                    x2: rEndX,
+                    y2: rEndY
+                });
+
+                ctx.save();
+                ctx.beginPath();
+                ctx.moveTo(intersectX, rayY);
+                ctx.lineTo(rEndX, rEndY);
+
+                if (clickedRayIndex === i) {
+                    ctx.strokeStyle = '#fef08a'; 
+                    ctx.lineWidth = 6;
+                    ctx.shadowColor = '#fbbf24';
+                    ctx.shadowBlur = 15;
+                } else {
+                    ctx.strokeStyle = 'rgba(248, 113, 113, 0.95)'; 
+                    ctx.lineWidth = 3.5;
+                    ctx.shadowColor = '#ef4444';
+                    ctx.shadowBlur = 8;
+                }
+                ctx.stroke();
+
+                const arrowAngle = Math.atan2(refY, refX);
+                drawArrow(intersectX + refX * 100, rayY + refY * 100, arrowAngle + Math.PI);
+                ctx.restore();
+            }
+
+            if (k > 0) {
+                const fx = mx - radius / 2;
+                if (fx > startX && fx < mx) {
+                    ctx.save();
+                    ctx.fillStyle = '#f59e0b'; 
+                    ctx.shadowColor = '#f59e0b';
+                    ctx.shadowBlur = 10;
+                    ctx.beginPath();
+                    ctx.arc(fx, my, 6, 0, Math.PI * 2);
+                    ctx.fill();
+
+                    ctx.shadowBlur = 0;
+                    ctx.fillStyle = '#fef08a';
+                    ctx.font = 'bold 11px Noto Sans KR';
+                    ctx.textAlign = 'center';
+                    ctx.fillText('초점 (F)', fx, my - 12);
+                    ctx.restore();
+                }
+            }
+
+            ctx.save();
+            ctx.fillStyle = '#f8fafc';
+            ctx.font = 'bold 12px Noto Sans KR';
+            ctx.shadowColor = '#000000';
+            ctx.shadowBlur = 4;
+            ctx.fillText('나란하게 입사하는 빛', startX + 15, my - spreadY - 30);
+            
+            if (clickedRayIndex === -1 && mirrorCurvature > 0) {
+                ctx.fillStyle = '#fbbf24';
+                ctx.font = 'bold 11px Noto Sans KR';
+                ctx.fillText('👈 반사되어 한 점으로 모이는 붉은 광선을 클릭해보세요!', mx - 320, my - 60);
+            }
+            ctx.restore();
+        }
+
+        function drawArrow(x, y, angle) {
+            ctx.save();
+            ctx.translate(x, y);
+            ctx.rotate(angle);
+            ctx.beginPath();
+            ctx.moveTo(-5, 0);
+            ctx.lineTo(6, 5);
+            ctx.lineTo(6, -5);
+            ctx.closePath();
+            ctx.fillStyle = '#ffffff';
+            ctx.fill();
+            ctx.restore();
+        }
+
+        // 반사광을 클릭했을 때 나타나는 원리 팝업 말풍선
+        function drawClickExplanation() {
+            if (clickedRayIndex === -1 || !clickedPos) return;
+
+            const tx = clickedPos.x;
+            const ty = clickedPos.y;
+
+            ctx.save();
+            if (clickAnimationTime < 15) {
+                const waveRadius = clickAnimationTime * 2.5;
+                const alpha = (15 - clickAnimationTime) / 15;
+                ctx.strokeStyle = `rgba(251, 240, 138, ${alpha})`;
+                ctx.lineWidth = 2;
+                ctx.beginPath();
+                ctx.arc(tx, ty, waveRadius, 0, Math.PI * 2);
+                ctx.stroke();
+            }
+
+            const labelText = "반사 후 한 점(초점)에 모임 ➔";
+            ctx.font = "bold 13px Noto Sans KR";
+            const textWidth = ctx.measureText(labelText).width;
+            
+            const paddingX = 14;
+            const paddingY = 8;
+            const bubbleWidth = textWidth + paddingX * 2;
+            const bubbleHeight = 32;
+
+            const bx = tx - bubbleWidth / 2;
+            const by = ty - bubbleHeight - 14;
+
+            ctx.shadowBlur = 15;
+            ctx.shadowColor = 'rgba(15, 23, 42, 0.8)';
+
+            const bubbleGrad = ctx.createLinearGradient(bx, by, bx, by + bubbleHeight);
+            bubbleGrad.addColorStop(0, '#f59e0b'); 
+            bubbleGrad.addColorStop(1, '#d97706'); 
+            ctx.fillStyle = bubbleGrad;
+
+            ctx.beginPath();
+            ctx.roundRect(bx, by, bubbleWidth, bubbleHeight, 8);
+            ctx.fill();
+
+            ctx.beginPath();
+            ctx.moveTo(tx - 6, by + bubbleHeight);
+            ctx.lineTo(tx + 6, by + bubbleHeight);
+            ctx.lineTo(tx, by + bubbleHeight + 7);
+            ctx.closePath();
+            ctx.fill();
+
+            ctx.shadowBlur = 0;
+            ctx.fillStyle = '#ffffff';
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'middle';
+            ctx.fillText(labelText, tx, by + bubbleHeight / 2 + 1);
+
+            ctx.restore();
+        }
+
+        // 초기 윈도우 로드 시 자동 실행
+        window.onload = function() {
+            resizeCanvas();
+        }
+    </script>
+</body>
+</html>
